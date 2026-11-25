@@ -63,6 +63,12 @@
         return v.toFixed(decimals);
     }
 
+    // Plain number for a text box: drops float32 noise (4.999999523 -> 5) without fixed decimals.
+    function formatNumber(value) {
+        const v = Number(value);
+        return isFinite(v) ? String(Number(v.toPrecision(6))) : String(value);
+    }
+
     // POST to Flask, which forwards the value to the runner over OSC (UDP 1234).
     function send(path, value) {
         const body = new URLSearchParams({ value: String(value), instanceParam: path, action: 'connect' });
@@ -120,12 +126,24 @@
         input.step = step || 'any';
         input.value = value;
         input.setAttribute('aria-label', label);
+        const showValue = v => {
+            readout.textContent = formatValue(v, min, max) + (unit ? ` ${unit}` : '');
+        };
         const sendThrottled = throttledSender(path);
         input.addEventListener('input', () => {
-            readout.textContent = formatValue(input.value, min, max) + (unit ? ` ${unit}` : '');
+            showValue(input.value);
             sendThrottled(input.value);
             if (onValue) onValue(input.value);
         });
+        // While the user drags, ignore values coming back from the runner so the thumb doesn't jump.
+        let dragging = false;
+        input.addEventListener('pointerdown', () => { dragging = true; });
+        ['pointerup', 'pointercancel'].forEach(type => window.addEventListener(type, () => { dragging = false; }));
+        row.syncValue = v => {
+            if (dragging) return;
+            input.value = v;
+            showValue(v);
+        };
         row.appendChild(input);
         return row;
     }
@@ -148,6 +166,10 @@
             if (storeKey) localStorage.setItem(storeKey, state ? '1' : '0');
             send(path, state ? onValue : offValue);
         });
+        row.syncValue = v => {
+            state = String(v) === String(onValue);
+            render(state);
+        };
         row.appendChild(button);
         return row;
     }
@@ -165,6 +187,7 @@
         return row;
     }
 
+    // Inports: a text box and a Send button, since sending the same message again is meaningful.
     function createTextSend({ label, path, value }) {
         const { row } = controlShell(label, 'control-text');
         const form = el('form', 'text-send');
@@ -184,17 +207,67 @@
         return row;
     }
 
-    function createSelect({ label, options, value, path }) {
+    // Params: a text box that sends when the edit is committed (Enter, or leaving the field).
+    // Escape, or a non-number in a numeric param, puts the last value back. Partial input
+    // ("1" on the way to "15") is never sent.
+    function createTextField({ label, path, value, numeric, min, max, unit }) {
+        const { row, head } = controlShell(label, 'control-text');
+        if (unit) head.appendChild(el('span', 'control-value', unit));
+        const input = el('input', 'text-field');
+        input.type = 'text';
+        if (numeric) input.inputMode = 'decimal'; // numeric keypad on phones
+        input.setAttribute('aria-label', label);
+        input.enterKeyHint = 'done';
+        const show = v => (numeric ? formatNumber(v) : String(v));
+        let committed = show(value);
+        input.value = committed;
+
+        input.addEventListener('change', () => {
+            let next = input.value.trim();
+            if (numeric) {
+                const n = Number(next);
+                if (next === '' || !isFinite(n)) {
+                    input.value = committed;
+                    return;
+                }
+                // Clamp to the param's range so the box shows what the runner will store.
+                next = show(Math.min(Math.max(n, Number(min)), Number(max)));
+                input.value = next;
+            }
+            if (next === committed) return;
+            committed = next;
+            send(path, next);
+        });
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                input.blur(); // fires `change`
+            } else if (event.key === 'Escape') {
+                input.value = committed;
+                input.blur();
+            }
+        });
+        // Don't overwrite what the user is typing.
+        row.syncValue = v => {
+            committed = show(v);
+            if (document.activeElement !== input) input.value = committed;
+        };
+        row.appendChild(input);
+        return row;
+    }
+
+    // `labels` (optional) maps an option's value to the text shown for it.
+    function createSelect({ label, options, value, path, labels }) {
         const { row } = controlShell(label, 'control-select');
         const select = el('select');
         select.setAttribute('aria-label', label);
         options.forEach(optionValue => {
-            const opt = el('option', null, optionValue);
+            const opt = el('option', null, (labels && labels[optionValue]) || optionValue);
             opt.value = optionValue;
             if (optionValue === value) opt.selected = true;
             select.appendChild(opt);
         });
         select.addEventListener('change', () => send(path, select.value));
+        row.syncValue = v => { select.value = String(v); };
         row.appendChild(select);
         return row;
     }
@@ -222,24 +295,32 @@
         let node;
         const min = meta.min ?? range.MIN ?? 0;
         const max = meta.max ?? range.MAX ?? 1;
+        const labels = meta.labels && typeof meta.labels === 'object' ? meta.labels : null;
         if (ui === 'toggle') {
             const onValue = meta.value ?? (Array.isArray(vals) ? vals[vals.length - 1] : max);
             const offValue = Array.isArray(vals) ? vals[0] : min;
             node = createToggle({ label, path, on: String(param.VALUE) === String(onValue), onValue, offValue });
         } else if (ui === 'menu' && Array.isArray(vals)) {
-            node = createSelect({ label, options: vals, value: param.VALUE, path });
+            node = createSelect({ label, options: vals, value: param.VALUE, path, labels });
         } else if (ui === 'button') {
             node = createButton({ label, path, value: meta.value ?? max });
         } else if (ui === 'text') {
-            node = createTextSend({ label, path, value: meta.value ?? param.VALUE });
+            const numeric = param.TYPE === 'f';
+            const value = meta.value ?? (numeric ? formatNumber(param.VALUE) : param.VALUE);
+            node = createTextField({ label, path, value, numeric, min, max, unit: c.unit?.VALUE });
         } else if (param.TYPE === 'f') {
             node = createSlider({ label, path, min, max, step: meta.step, value: param.VALUE, unit: c.unit?.VALUE });
         } else if (Array.isArray(vals)) {
-            node = createSelect({ label, options: vals, value: param.VALUE, path });
+            node = createSelect({ label, options: vals, value: param.VALUE, path, labels });
         } else {
             return null;
         }
-        return { el: node, order: meta.order, group: 0, sortKey: c.index?.VALUE ?? paramId };
+        if (node.syncValue) {
+            // Enum updates may arrive as an index rather than the value's name.
+            const toValue = v => (typeof v === 'number' && Array.isArray(vals) && !vals.includes(String(v)) && vals[v] !== undefined ? vals[v] : v);
+            bindValue(path, v => node.syncValue(toValue(v)));
+        }
+        return { el: node, ...placement(meta), group: 0, sortKey: c.index?.VALUE ?? paramId };
     }
 
     function buildInport(messageId, message) {
@@ -272,7 +353,7 @@
         } else {
             node = createTextSend({ label, path, value: meta.value ?? '1' });
         }
-        return { el: node, order: meta.order, group: 1, sortKey: messageId };
+        return { el: node, ...placement(meta), group: 1, sortKey: messageId };
     }
 
     // ---------- sound files (data refs) ----------
@@ -354,6 +435,11 @@
             setNote(`Runner did not confirm loading ${wanted}`, 'error');
         });
 
+        row.syncValue = v => {
+            current = v || '';
+            populate();
+        };
+
         populate();
         filePickers.add(populate);
         row.appendChild(select);
@@ -369,7 +455,55 @@
             value: dataRef.VALUE,
             path: dataRef.FULL_PATH
         });
-        return { el: node, order: meta.order, group: 2, sortKey: dataRefId };
+        bindValue(dataRef.FULL_PATH, node.syncValue);
+        return { el: node, ...placement(meta), group: 2, sortKey: dataRefId };
+    }
+
+    // Where a control goes in its card: `order` within its list, and an optional `section`
+    // (heading text) with an optional `priority` for ordering that section among the others.
+    function placement(meta) {
+        const section = typeof meta.section === 'string' && meta.section.trim() ? meta.section.trim() : null;
+        const priority = typeof meta.priority === 'number' ? meta.priority : null;
+        return { order: meta.order, section, priority };
+    }
+
+    // Ungrouped controls first, then sections that have a priority (lowest first),
+    // then sections without one, alphabetically by name.
+    function groupSections(items) {
+        const ungrouped = [];
+        const sections = new Map();
+        items.forEach(item => {
+            if (!item.section) return ungrouped.push(item);
+            if (!sections.has(item.section)) sections.set(item.section, { name: item.section, priority: null, items: [] });
+            const s = sections.get(item.section);
+            s.items.push(item);
+            // A section's priority is the lowest one given by any of its controls.
+            if (item.priority !== null && (s.priority === null || item.priority < s.priority)) s.priority = item.priority;
+        });
+        const ordered = [...sections.values()].sort((a, b) => {
+            if (a.priority !== null && b.priority !== null && a.priority !== b.priority) return a.priority - b.priority;
+            if ((a.priority === null) !== (b.priority === null)) return a.priority === null ? 1 : -1;
+            return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+        });
+        ordered.forEach(s => s.items.sort(compareItems));
+        return { ungrouped: ungrouped.sort(compareItems), sections: ordered };
+    }
+
+    // Consecutive buttons share a row so transport controls sit together.
+    function appendControls(container, items) {
+        let strip = null;
+        items.forEach(item => {
+            if (item.el.classList.contains('control-button')) {
+                if (!strip) {
+                    strip = el('div', 'button-strip');
+                    container.appendChild(strip);
+                }
+                strip.appendChild(item.el);
+            } else {
+                strip = null;
+                container.appendChild(item.el);
+            }
+        });
     }
 
     function compareItems(a, b) {
@@ -445,6 +579,165 @@
         return row;
     }
 
+    // ---------- live sync (OSCQuery LISTEN over WebSocket) ----------
+
+    // The runner's OSCQuery server takes WebSocket connections on the same port as its HTTP JSON.
+    // We LISTEN to every path that has a control; the runner then pushes each value change as a
+    // binary OSC message, whoever made it (this page, another browser, the runner panel, or the
+    // patch itself). Text frames announce PATH_ADDED / PATH_REMOVED / PATH_RENAMED, i.e. instances
+    // or ports appearing and going away, which trigger a re-render.
+    const live = {
+        ws: null,
+        bindings: new Map(), // OSC path -> update function for the control currently on the page
+        listening: new Set(), // paths this socket has sent LISTEN for
+        retryMs: 1000,
+        rebuildTimer: null
+    };
+
+    function setLiveStatus(state) {
+        const node = document.getElementById('liveStatus');
+        if (!node) return;
+        node.textContent = state === 'live' ? 'Live' : state === 'connecting' ? 'Connecting…' : 'Offline';
+        node.className = `live live-${state}`;
+        node.title = state === 'live'
+            ? 'Receiving value changes from the runner'
+            : 'Not receiving value changes; values update on Refresh';
+    }
+
+    function bindValue(path, update) {
+        if (path && update) live.bindings.set(path, update);
+    }
+
+    function wsCommand(command, path) {
+        if (live.ws && live.ws.readyState === WebSocket.OPEN) {
+            live.ws.send(JSON.stringify({ COMMAND: command, DATA: path }));
+            return true;
+        }
+        return false;
+    }
+
+    // Make the set of LISTENed paths match the controls on the page.
+    function syncListens() {
+        live.listening.forEach(path => {
+            if (!live.bindings.has(path) && wsCommand('IGNORE', path)) live.listening.delete(path);
+        });
+        live.bindings.forEach((_, path) => {
+            if (!live.listening.has(path) && wsCommand('LISTEN', path)) live.listening.add(path);
+        });
+    }
+
+    // Minimal OSC 1.0 decoder: messages and bundles with the common argument types.
+    function decodeOsc(buffer) {
+        const bytes = new Uint8Array(buffer);
+        const view = new DataView(buffer);
+        const decoder = new TextDecoder();
+        const messages = [];
+
+        function readString(offset) {
+            let end = offset;
+            while (end < bytes.length && bytes[end] !== 0) end++;
+            return [decoder.decode(bytes.subarray(offset, end)), (end + 4) & ~3];
+        }
+
+        function readMessage(offset) {
+            let address, tags;
+            [address, offset] = readString(offset);
+            if (bytes[offset] !== 0x2c) return; // no type tag string
+            [tags, offset] = readString(offset);
+            const args = [];
+            for (const tag of tags.slice(1)) {
+                switch (tag) {
+                    case 'i': args.push(view.getInt32(offset)); offset += 4; break;
+                    case 'f': args.push(view.getFloat32(offset)); offset += 4; break;
+                    case 'd': args.push(view.getFloat64(offset)); offset += 8; break;
+                    case 'h': args.push(Number(view.getBigInt64(offset))); offset += 8; break;
+                    case 's':
+                    case 'S': { let s; [s, offset] = readString(offset); args.push(s); break; }
+                    case 'T': args.push(true); break;
+                    case 'F': args.push(false); break;
+                    case 'N': args.push(null); break;
+                    case 'I': args.push(Infinity); break;
+                    case 'b': offset += 4 + ((view.getInt32(offset) + 3) & ~3); break;
+                    default: messages.push({ address, args }); return; // unknown type: keep what we have
+                }
+            }
+            messages.push({ address, args });
+        }
+
+        function readPacket(offset, end) {
+            if (decoder.decode(bytes.subarray(offset, offset + 8)) === '#bundle\0') {
+                offset += 16; // "#bundle\0" + timetag
+                while (offset + 4 <= end) {
+                    const size = view.getInt32(offset);
+                    readPacket(offset + 4, offset + 4 + size);
+                    offset += 4 + size;
+                }
+            } else {
+                readMessage(offset);
+            }
+        }
+
+        try {
+            readPacket(0, bytes.length);
+        } catch (e) {
+            console.warn('Could not decode OSC packet', e);
+        }
+        return messages;
+    }
+
+    // Debounced re-render when the runner's tree changes (instance loaded, port added, ...).
+    // Waits while a slider is held so the control isn't replaced mid-drag.
+    function scheduleRebuild() {
+        clearTimeout(live.rebuildTimer);
+        live.rebuildTimer = setTimeout(() => {
+            if (document.querySelector('input[type="range"]:active')) scheduleRebuild();
+            else generateControls();
+        }, 750);
+    }
+
+    function handleTextFrame(text) {
+        let msg;
+        try { msg = JSON.parse(text); } catch (e) { return; }
+        const path = typeof msg.DATA === 'string' ? msg.DATA : msg.DATA?.OLD || '';
+        if (['PATH_ADDED', 'PATH_REMOVED', 'PATH_RENAMED'].includes(msg.COMMAND)
+            && (path.startsWith('/rnbo/inst') || path.startsWith('/rnbo/jack/connections'))) {
+            scheduleRebuild();
+        }
+    }
+
+    function connectLive() {
+        if (!('WebSocket' in window)) return setLiveStatus('offline');
+        setLiveStatus('connecting');
+        const ws = new WebSocket(`ws://${config.server}:${config.queryPort}`);
+        ws.binaryType = 'arraybuffer';
+        live.ws = ws;
+        ws.addEventListener('open', () => {
+            live.retryMs = 1000;
+            live.listening.clear();
+            syncListens();
+            setLiveStatus('live');
+            // Values may have changed while we were disconnected.
+            if (live.hadConnection) scheduleRebuild();
+            live.hadConnection = true;
+        });
+        ws.addEventListener('message', event => {
+            if (typeof event.data === 'string') return handleTextFrame(event.data);
+            decodeOsc(event.data).forEach(({ address, args }) => {
+                const update = live.bindings.get(address);
+                if (update && args.length) update(args.length === 1 ? args[0] : args);
+            });
+        });
+        ws.addEventListener('close', () => {
+            if (live.ws !== ws) return;
+            live.ws = null;
+            live.listening.clear();
+            setLiveStatus('offline');
+            setTimeout(connectLive, live.retryMs);
+            live.retryMs = Math.min(live.retryMs * 2, 15000);
+        });
+        ws.addEventListener('error', () => ws.close());
+    }
+
     // ---------- main ----------
 
     async function generateControls() {
@@ -461,6 +754,7 @@
 
         const rnbo = json.CONTENTS?.rnbo;
         filePickers.clear(); // pickers from the previous render are about to be replaced
+        live.bindings.clear(); // so are the live-sync bindings; build*() re-registers them
         const instances = Object.entries(rnbo?.CONTENTS?.inst?.CONTENTS || {})
             .filter(([id, inst]) => /^\d+$/.test(id) && inst.CONTENTS?.name?.VALUE)
             .sort((a, b) => Number(a[0]) - Number(b[0]));
@@ -505,28 +799,24 @@
             Object.entries(c.data_refs?.CONTENTS || {}).forEach(([did, d]) => items.push(buildDataRef(did, d)));
 
             const controls = el('div', 'card-controls');
-            const visible = items.filter(Boolean).sort(compareItems);
+            const visible = items.filter(Boolean);
             if (visible.length === 0) controls.appendChild(el('p', 'card-empty', 'No controls'));
-            // Consecutive buttons share a row so transport controls sit together.
-            let strip = null;
-            visible.forEach(item => {
-                const compact = item.el.classList.contains('control-button');
-                if (compact) {
-                    if (!strip) {
-                        strip = el('div', 'button-strip');
-                        controls.appendChild(strip);
-                    }
-                    strip.appendChild(item.el);
-                } else {
-                    strip = null;
-                    controls.appendChild(item.el);
-                }
+            const { ungrouped, sections } = groupSections(visible);
+            appendControls(controls, ungrouped);
+            sections.forEach(s => {
+                const section = el('section', 'control-section');
+                section.appendChild(el('h3', 'control-section-title', s.name));
+                const body = el('div', 'card-controls');
+                appendControls(body, s.items);
+                section.appendChild(body);
+                controls.appendChild(section);
             });
             card.appendChild(controls);
             fragment.appendChild(card);
         });
 
         grid.replaceChildren(fragment);
+        syncListens();
         setStatus(`${instances.length} instances · ${new Date().toLocaleTimeString()}`);
     }
 
@@ -534,6 +824,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('refreshButton').addEventListener('click', generateControls);
         generateControls();
+        connectLive();
         // Keep sound file lists current; the server only re-lists when the directory changed.
         setInterval(() => {
             if (!document.hidden && filePickers.size) loadDatafiles();

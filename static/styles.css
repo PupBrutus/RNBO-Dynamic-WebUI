@@ -47,6 +47,21 @@ h1, h2 { color: var(--accent); }
 }
 .header-meta code { color: var(--text); }
 .status-error { color: var(--danger); }
+.live {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.live::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+.live-live::before { background: #4caf7d; }
+.live-offline { color: var(--danger); }
+.live-offline::before { background: var(--danger); }
 
 /* ---------- grid ---------- */
 .card-grid {
@@ -153,6 +168,18 @@ h1, h2 { color: var(--accent); }
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn-ghost { background: transparent; }
 
+.control-section {
+    border-top: 1px solid var(--card-border);
+    padding-top: 12px;
+}
+.control-section-title {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
 .button-strip { display: flex; flex-wrap: wrap; gap: 8px; }
 .button-strip .control-button { flex: 1 1 90px; }
 .btn-trigger {
@@ -229,7 +256,7 @@ input[type="text"], select {
     border-radius: 8px;
     font: inherit;
 }
-select { width: 100%; }
+select, .text-field { width: 100%; }
 .text-send { display: flex; gap: 8px; }
 .text-send input { flex: 1; min-width: 0; }
 

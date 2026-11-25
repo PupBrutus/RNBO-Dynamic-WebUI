@@ -17,6 +17,12 @@ instance, with no per-patch configuration:
   connections (`/rnbo/inst/N/jack/connections/audio/{sinks,sources}`). `system:capture_*` is shown
   as **Mic in**, `system:playback_*` as **Output** and `rnbo-record` as **Recorder**. Click an
   instance chip to jump to its card.
+- **Live sync**: the page opens a WebSocket to the runner's OSCQuery server (same port, 5678) and
+  sends `LISTEN` for every param and buffer it shows. Any change, whether it comes from this page,
+  another browser, the runner's own panel or the patch itself (e.g. one param switching another
+  off), updates the control immediately. When instances or ports are added or removed
+  (`PATH_ADDED` / `PATH_REMOVED`), the page re-renders. The header shows **Live** while connected
+  and reconnects automatically. Inports have no stored value, so they can't be synced.
 - **Responsive layout**: a multi-column grid on wide screens, a single column with larger touch
   targets on phones (< 600 px).
 
@@ -46,7 +52,10 @@ the object box, set the attribute in the inspector instead.
 | `ui`    | all                   | `button`, `toggle`, `slider`, `text`, `menu` (enum params) or `hidden`. |
 | `value` | button, toggle, text  | Value a button sends / a toggle sends when on / text box default. Default `1` (params: the max). |
 | `min`, `max`, `step` | slider | Slider range. Params default to their RNBO range; inports default to 0–1. |
-| `order` | all                   | Number; lower comes first in the card. Controls without it follow, params before inports before buffers. |
+| `order` | all                   | Number; lower comes first in its list (the ungrouped controls, or its section). Controls without it follow, params before inports before buffers. |
+| `labels` | menu                 | Object mapping enum values to the text shown, e.g. `{"single":"Single File"}`. Values not listed show as-is. |
+| `section` | all                 | Groups the control under a heading with this name. Controls without a section come first. |
+| `priority` | all                | Number; orders sections. Sections with a priority come first (lowest first), then the rest alphabetically. A section takes the lowest priority any of its controls gives. |
 
 Control types:
 
@@ -54,8 +63,20 @@ Control types:
 - **toggle**: sends `value` (default 1) when switched on and `0` when off. Inports have no readable
   state in the runner, so an inport toggle remembers its last position in the browser (localStorage).
 - **slider**: continuous value.
-- **text**: a text box and a Send button (sends whatever you type).
+- **text**: on a param, a text box showing the current value that sends when you press Enter or
+  leave the field (Escape cancels). Float params open a numeric keypad on phones, and values outside
+  the param's range are clamped; anything that isn't a number is discarded. On an inport, a text box
+  and a Send button (sends whatever you type, again on each press).
 - **hidden**: not shown.
+
+Example: a play-mode menu and a group of timer settings shown together under "Intermittent":
+
+```
+[param playmode @enum single loop intermittent @meta {"label":"Play Mode","labels":{"single":"Single File","loop":"Loop","intermittent":"Intermittent"}}]
+[param time @min 0 @max 600 @value 5 @meta {"label":"Interval","ui":"text","section":"Intermittent","order":1}]
+[param variance @min 0 @max 600 @meta {"label":"Variance (±)","ui":"text","section":"Intermittent","order":2}]
+[param time_scale @enum seconds minutes hours @meta {"label":"Time Scale","section":"Intermittent","order":3}]
+```
 
 Defaults when `@meta` is empty or not valid JSON:
 
