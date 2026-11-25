@@ -53,6 +53,8 @@ the object box, set the attribute in the inspector instead.
 | `value` | button, toggle, text  | Value a button sends / a toggle sends when on / text box default. Default `1` (params: the max). |
 | `min`, `max`, `step` | slider | Slider range. Params default to their RNBO range; inports default to 0–1. |
 | `order` | all                   | Number; lower comes first in its list (the ungrouped controls, or its section). Controls without it follow, params before inports before buffers. |
+| `description` | all             | Plain-language explanation of the control. Shown as a tooltip on hover and in a panel when the (i) next to the label is clicked or tapped. Buttons get it as a tooltip only. |
+| `unit` | slider, text            | Unit text shown next to the value, overriding the param's `@unit` (e.g. `"Hz"`, `"semitones"`). |
 | `labels` | menu                 | Object mapping enum values to the text shown, e.g. `{"single":"Single File"}`. Values not listed show as-is. |
 | `section` | all                 | Groups the control under a heading with this name. Controls without a section come first. |
 | `priority` | all                | Number; orders sections. Sections with a priority come first (lowest first), then the rest alphabetically. A section takes the lowest priority any of its controls gives. |

@@ -115,6 +115,40 @@
         return { row, head };
     }
 
+    // Explanatory text from @meta "description". Controls with a label row get an (i) button
+    // next to the label: hovering shows the text as a tooltip, clicking/tapping shows it inline
+    // (tooltips don't exist on phones). Buttons without a label row get it as a tooltip only.
+    let helpCount = 0;
+    function attachHelp(row, text) {
+        if (!row || typeof text !== 'string' || !text.trim()) return;
+        const head = row.querySelector('.control-head');
+        if (!head) {
+            row.querySelectorAll('button').forEach(b => { b.title = text; });
+            return;
+        }
+        const labelText = head.querySelector('.control-label')?.textContent || '';
+        const help = el('p', 'control-help', text);
+        help.id = `help-${++helpCount}`;
+        help.hidden = true;
+        const toggle = el('button', 'help-toggle', 'i');
+        toggle.type = 'button';
+        toggle.title = text;
+        toggle.setAttribute('aria-label', `About ${labelText}`);
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.setAttribute('aria-controls', help.id);
+        toggle.addEventListener('click', () => {
+            help.hidden = !help.hidden;
+            toggle.setAttribute('aria-expanded', String(!help.hidden));
+            toggle.classList.toggle('is-open', !help.hidden);
+        });
+        const label = head.querySelector('.control-label');
+        const labelWrap = el('span', 'control-label-wrap');
+        head.insertBefore(labelWrap, label);
+        labelWrap.appendChild(label);
+        labelWrap.appendChild(toggle);
+        head.after(help);
+    }
+
     function createSlider({ label, min, max, step, value, unit, path, onValue }) {
         const { row, head } = controlShell(label, 'control-slider');
         const readout = el('span', 'control-value', formatValue(value, min, max) + (unit ? ` ${unit}` : ''));
@@ -307,9 +341,9 @@
         } else if (ui === 'text') {
             const numeric = param.TYPE === 'f';
             const value = meta.value ?? (numeric ? formatNumber(param.VALUE) : param.VALUE);
-            node = createTextField({ label, path, value, numeric, min, max, unit: c.unit?.VALUE });
+            node = createTextField({ label, path, value, numeric, min, max, unit: meta.unit ?? c.unit?.VALUE });
         } else if (param.TYPE === 'f') {
-            node = createSlider({ label, path, min, max, step: meta.step, value: param.VALUE, unit: c.unit?.VALUE });
+            node = createSlider({ label, path, min, max, step: meta.step, value: param.VALUE, unit: meta.unit ?? c.unit?.VALUE });
         } else if (Array.isArray(vals)) {
             node = createSelect({ label, options: vals, value: param.VALUE, path, labels });
         } else {
@@ -320,6 +354,7 @@
             const toValue = v => (typeof v === 'number' && Array.isArray(vals) && !vals.includes(String(v)) && vals[v] !== undefined ? vals[v] : v);
             bindValue(path, v => node.syncValue(toValue(v)));
         }
+        attachHelp(node, meta.description);
         return { el: node, ...placement(meta), group: 0, sortKey: c.index?.VALUE ?? paramId };
     }
 
@@ -353,6 +388,7 @@
         } else {
             node = createTextSend({ label, path, value: meta.value ?? '1' });
         }
+        attachHelp(node, meta.description);
         return { el: node, ...placement(meta), group: 1, sortKey: messageId };
     }
 
@@ -456,6 +492,7 @@
             path: dataRef.FULL_PATH
         });
         bindValue(dataRef.FULL_PATH, node.syncValue);
+        attachHelp(node, meta.description);
         return { el: node, ...placement(meta), group: 2, sortKey: dataRefId };
     }
 
