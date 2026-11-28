@@ -857,9 +857,28 @@
         setStatus(`${instances.length} instances · ${new Date().toLocaleTimeString()}`);
     }
 
+    // ---------- views: these controls / the runner's own panel ----------
+
+    function showView(name) {
+        const runner = name === 'runner';
+        document.getElementById('parameterControls').hidden = runner;
+        document.getElementById('runnerView').hidden = !runner;
+        document.body.classList.toggle('view-runner', runner);
+        document.querySelectorAll('.view-tab').forEach((tab) => {
+            tab.setAttribute('aria-selected', String(tab.dataset.view === name));
+        });
+        // Load the panel the first time it's opened and keep it loaded after that,
+        // so switching back and forth doesn't reset it.
+        const frame = document.getElementById('runnerFrame');
+        if (runner && !frame.getAttribute('src')) frame.src = frame.dataset.src;
+    }
+
     window.generateControls = generateControls;
     document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('refreshButton').addEventListener('click', generateControls);
+        document.querySelectorAll('.view-tab').forEach((tab) => {
+            tab.addEventListener('click', () => showView(tab.dataset.view));
+        });
         generateControls();
         connectLive();
         // Keep sound file lists current; the server only re-lists when the directory changed.

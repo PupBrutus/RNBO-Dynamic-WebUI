@@ -23,7 +23,21 @@
             <span class="live live-connecting" id="liveStatus">Connecting…</span>
             <button type="button" class="btn btn-ghost" id="refreshButton">Refresh</button>
         </div>
+        <!-- Last in the header so it stays at the far right when the status above is hidden. -->
+        <nav class="view-tabs" role="tablist" aria-label="View">
+            <button type="button" class="view-tab" role="tab" data-view="controls" aria-selected="true">Controls</button>
+            <button type="button" class="view-tab" role="tab" data-view="runner" aria-selected="false">Runner Panel</button>
+        </nav>
     </header>
     <main class="card-grid" id="parameterControls"></main>
+    <!-- The runner's own panel, loaded the first time this tab is opened. The frame uses the
+         nginx proxy port (panel_frame_port) because the panel itself refuses to be framed. -->
+    <section class="runner-view" id="runnerView" hidden>
+        <div class="runner-bar">
+            <span>RNBO Runner Panel</span>
+            <a class="btn btn-ghost runner-link" href="http://{{ server }}:{{ panel_port }}/" target="_blank" rel="noopener">Open in new tab</a>
+        </div>
+        <iframe class="runner-frame" id="runnerFrame" title="RNBO Runner Panel" data-src="http://{{ server }}:{{ panel_frame_port }}/"></iframe>
+    </section>
 </body>
 </html>

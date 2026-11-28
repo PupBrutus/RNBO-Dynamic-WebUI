@@ -23,6 +23,25 @@ instance, with no per-patch configuration:
   off), updates the control immediately. When instances or ports are added or removed
   (`PATH_ADDED` / `PATH_REMOVED`), the page re-renders. The header shows **Live** while connected
   and reconnects automatically. Inports have no stored value, so they can't be synced.
+- **Runner Panel tab**: the header switches between these controls and the runner's own web panel,
+  shown in a frame so both are reachable from one page, including the phone's captive-portal sheet
+  on the hotspot. An **Open in new tab** link opens the panel itself (`http://<runner>:3000/`).
+  The panel sends `X-Frame-Options: SAMEORIGIN`, so the frame loads it through an nginx proxy on
+  port 3001 that drops that header and allows framing only by pages on port 8080:
+  ```nginx
+  server {
+      listen 3001;
+      client_max_body_size 0;       # panel uploads audio files and patchers
+      proxy_request_buffering off;
+      location / {
+          proxy_pass http://127.0.0.1:3000;
+          proxy_set_header Host $http_host;
+          proxy_hide_header X-Frame-Options;
+          add_header Content-Security-Policy "frame-ancestors 'self' http://*:8080" always;
+      }
+  }
+  ```
+  Without the proxy the tab stays blank; the link still works.
 - **Responsive layout**: a multi-column grid on wide screens, a single column with larger touch
   targets on phones (< 600 px).
 
@@ -108,7 +127,9 @@ On the machine running the RNBO runner:
 ```sh
 python app.py
 ```
-Then open `http://<host>:8080/`.
+Then open `http://<host>:8080/`. The app listens on all interfaces, and the page connects to the
+runner at the same address you opened it with (e.g. the Pi's hotspot address, its LAN address or
+`sirensong.local`), so it works over ethernet or the hotspot without configuration.
 
 To develop on another machine against a remote runner, point the app at it (and optionally change
 the port):

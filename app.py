@@ -3,7 +3,6 @@ from jinja2 import TemplateNotFound
 from pythonosc.udp_client import SimpleUDPClient
 import json
 import os
-import socket
 import threading
 import time
 import urllib.request
@@ -13,25 +12,30 @@ app = Flask(__name__, template_folder='templates', static_folder='static')
 
 
 def detect_server():
-    """Return the RNBO runner host.
+    """Return the RNBO runner host this app talks to.
 
     Set the RNBO_HOST environment variable to point at a runner on another
     machine (e.g. when developing on a laptop against the Pi). Otherwise the
-    local IP is used, which is correct when this app runs on the Pi itself.
+    runner is on this machine and listens on all interfaces, so 127.0.0.1
+    reaches it whether the Pi is on ethernet, its hotspot, or neither.
+    """
+    return os.environ.get('RNBO_HOST') or '127.0.0.1'
+
+
+def browser_server():
+    """Return the runner host the browser should connect to.
+
+    With RNBO_HOST set, that host. Otherwise the address the browser used to
+    load this page (10.20.1.1 on the hotspot, the LAN address or
+    sirensong.local on ethernet), since the runner is on the same machine.
     """
     override = os.environ.get('RNBO_HOST')
     if override:
         return override
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.settimeout(0)
-        s.connect(('10.254.254.254', 1))  # Dummy IP address to get the local IP
-        server = s.getsockname()[0]
-        s.close()
-        return server
-    except Exception as e:
-        print(f"Failed to get external IP address: {e}")
-        return '127.0.0.1'
+    host = request.host  # e.g. "10.20.1.1:8080" or "[fe80::1]:8080"
+    if host.startswith('['):
+        return host[:host.index(']') + 1]
+    return host.split(':')[0]
 
 
 def to_osc_value(value):
@@ -44,6 +48,11 @@ def to_osc_value(value):
 
 OSC_PORT = 1234
 QUERY_PORT = 5678
+PANEL_PORT = 3000  # the runner's own web panel ("Open in new tab" link)
+# The panel refuses to be framed by another origin (X-Frame-Options: SAMEORIGIN),
+# so the "Runner Panel" tab frames it through an nginx proxy on the Pi that
+# drops that header (see README, "Runner Panel tab").
+PANEL_FRAME_PORT = 3001
 
 # Datafile listing cache, keyed on the runner's datafile_dir_mtime so uploads
 # and deletions made in the runner panel show up on the next request.
@@ -125,8 +134,10 @@ def index():
                 return f"Failed to connect to server: {e}", 500
 
     try:
-        print(f"Rendering template with server: {server}, port: {port}, data_retrieve_port: {data_retrieve_port}")
-        return render_template('index.html', server=server, port=port, data_retrieve_port=data_retrieve_port)
+        page_server = browser_server()
+        print(f"Rendering template with server: {page_server}, port: {port}, data_retrieve_port: {data_retrieve_port}")
+        return render_template('index.html', server=page_server, port=port, data_retrieve_port=data_retrieve_port,
+                               panel_port=PANEL_PORT, panel_frame_port=PANEL_FRAME_PORT)
     except TemplateNotFound:
         print("Template not found")
         return "Template not found", 404

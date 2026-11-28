@@ -15,6 +15,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 body {
     margin: 0;
@@ -28,18 +29,19 @@ body {
 h1, h2 { color: var(--accent); }
 
 /* ---------- header ---------- */
+/* Top-aligned so a status line that wraps doesn't move the title or the view toggle. */
 .header {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
+    align-items: flex-start;
     gap: 12px;
     margin-bottom: 20px;
 }
-.header h1 { margin: 0; font-size: 1.6rem; }
+.header h1 { margin: 0; font-size: 1.6rem; line-height: 40px; white-space: nowrap; } /* 40px = toggle height */
 .header-meta {
+    flex: 1;
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     flex-wrap: wrap;
     gap: 12px;
     color: var(--muted);
@@ -62,6 +64,69 @@ h1, h2 { color: var(--accent); }
 .live-live::before { background: #4caf7d; }
 .live-offline { color: var(--danger); }
 .live-offline::before { background: var(--danger); }
+
+/* ---------- view tabs (Controls / Runner Panel) ---------- */
+.view-tabs {
+    display: flex;
+    flex-shrink: 0;
+    margin-left: auto; /* stays at the far right when .header-meta is hidden */
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--surface);
+}
+.view-tab {
+    min-height: 34px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+}
+.view-tab:hover { color: var(--text); }
+.view-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.view-tab[aria-selected="true"] { background: var(--accent-dim); color: var(--accent); }
+
+/* runner panel view: the iframe fills the rest of the screen */
+body.view-runner {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    padding-bottom: 12px;
+}
+body.view-runner .header-meta { display: none; } /* status/Refresh belong to the Controls view */
+body.view-runner .header { margin-bottom: 12px; }
+.runner-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+}
+.runner-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+.runner-link {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+.runner-frame {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    background: var(--bg);
+}
 
 /* ---------- grid ---------- */
 .card-grid {
@@ -298,6 +363,12 @@ select, .text-field { width: 100%; }
 @media (max-width: 600px) {
     :root { --control-h: 48px; }
     body { padding: 12px 10px 24px; }
+    /* Title, then the view toggle on its own row, then the status, so the
+       toggle sits in the same place in both views. */
+    .header { flex-wrap: wrap; }
+    .view-tabs { order: 1; flex-basis: 100%; margin-left: 0; }
+    .view-tab { flex: 1; }
+    .header-meta { order: 2; flex-basis: 100%; justify-content: flex-start; }
     .card-grid { grid-template-columns: 1fr; gap: 12px; }
     .card { padding: 14px; }
     input[type="range"] { height: 40px; }
